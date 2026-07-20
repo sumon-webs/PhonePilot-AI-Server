@@ -5,7 +5,7 @@ const genai_1 = require("@google/genai");
 // Use the latest stable Gemini model recommended by Google
 // Based on https://ai.google.dev/gemini-api/docs/models
 // gemini-3.5-flash is GA and the model behind gemini-flash-latest
-const DEFAULT_MODEL = "gemini-3.5-flash";
+const DEFAULT_MODEL = "gemini-flash-lite-latest";
 class AIChatService {
     collection;
     genAI;

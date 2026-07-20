@@ -6,7 +6,7 @@ const genai_1 = require("@google/genai");
 // Use the latest stable Gemini model recommended by Google
 // Based on https://ai.google.dev/gemini-api/docs/models
 // gemini-3.5-flash is GA and the model behind gemini-flash-latest
-const DEFAULT_MODEL = "gemini-3.5-flash";
+const DEFAULT_MODEL = "gemini-flash-lite-latest";
 class AIComparisonService {
     collection;
     genAI;
@@ -54,67 +54,24 @@ class AIComparisonService {
     }
     handleError(error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        let userMessage = "Failed to generate comparison. Please try again.";
-        let errorType = "UnknownError";
-        // Try to parse JSON error from new SDK format
-        try {
-            const jsonMatch = errorMessage.match(/\{[^}]*"error"[^}]*\}/);
-            if (jsonMatch) {
-                const errorObj = JSON.parse(jsonMatch[0]);
-                if (errorObj.error) {
-                    const status = errorObj.error.code;
-                    // Parse based on extracted status code
-                    if (status === 429) {
-                        errorType = "QuotaExceeded";
-                        userMessage = errorObj.error.message || "API quota exceeded. Please try again later.";
-                    }
-                    else if (status === 403 || status === 401) {
-                        errorType = "InvalidAPIKey";
-                        userMessage = errorObj.error.message || "Invalid API key configuration.";
-                    }
-                    else if (status === 404) {
-                        errorType = "ModelNotFound";
-                        userMessage = errorObj.error.message || "AI model not available. Please try again later.";
-                    }
-                    else if (status === 503) {
-                        errorType = "ServiceUnavailable";
-                        userMessage = errorObj.error.message || "AI service temporarily unavailable. Please try again later.";
-                    }
-                    else if (status === 500) {
-                        errorType = "InternalServerError";
-                        userMessage = errorObj.error.message || "AI service internal error. Please try again later.";
-                    }
-                }
-            }
+        if (errorMessage.includes("429") || errorMessage.includes("quota")) {
+            console.log(`AI Comparison: Error=QuotaExceeded`);
+            return new Error("API quota exceeded. Please try again later.");
         }
-        catch (e) {
-            // JSON parsing failed, fall back to string matching
+        if (errorMessage.includes("403") || errorMessage.includes("401") || errorMessage.includes("API key") || errorMessage.includes("authentication")) {
+            console.log(`AI Comparison: Error=InvalidAPIKey`);
+            return new Error("Invalid API key configuration.");
         }
-        // Fallback string matching if JSON parsing didn't set error type
-        if (errorType === "UnknownError") {
-            if (errorMessage.includes("429") || errorMessage.includes("quota")) {
-                errorType = "QuotaExceeded";
-                userMessage = "API quota exceeded. Please try again later.";
-            }
-            else if (errorMessage.includes("403") || errorMessage.includes("401") || errorMessage.includes("API key") || errorMessage.includes("authentication")) {
-                errorType = "InvalidAPIKey";
-                userMessage = "Invalid API key configuration.";
-            }
-            else if (errorMessage.includes("404") || errorMessage.includes("not found") || errorMessage.includes("not supported")) {
-                errorType = "ModelNotFound";
-                userMessage = "AI model not available. Please try again later.";
-            }
-            else if (errorMessage.includes("high demand") || errorMessage.includes("unavailable")) {
-                errorType = "ServiceUnavailable";
-                userMessage = "AI service is currently experiencing high demand. Please try again later.";
-            }
-            else if (errorMessage.includes("network") || errorMessage.includes("ECONNREFUSED")) {
-                errorType = "NetworkError";
-                userMessage = "Network error. Please check your connection.";
-            }
+        if (errorMessage.includes("404") || errorMessage.includes("not found") || errorMessage.includes("not supported")) {
+            console.log(`AI Comparison: Error=ModelNotFound`);
+            return new Error("AI model not available. Please try again later.");
         }
-        console.log(`AI Comparison: Error=${errorType}`);
-        return new Error(userMessage);
+        if (errorMessage.includes("network") || errorMessage.includes("ECONNREFUSED")) {
+            console.log(`AI Comparison: Error=NetworkError`);
+            return new Error("Network error. Please check your connection.");
+        }
+        console.log(`AI Comparison: Error=Unknown Reason=${errorMessage.substring(0, 50)}`);
+        return new Error("Failed to generate comparison. Please try again.");
     }
     buildComparisonPrompt(phone1, phone2) {
         const phone1JSON = JSON.stringify(phone1, null, 2);
