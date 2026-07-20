@@ -35,3 +35,26 @@ export interface ApiResponse<T> {
   data: T;
   pagination?: PaginationResponse;
 }
+
+export interface AIRecommendationRequest {
+  budget: number;
+  preferredBrand: string;
+  primaryUse: string;
+  batteryImportance: number;
+  cameraImportance: number;
+  performanceImportance: number;
+  storageRequirement: string;
+  preferredScreenSize: string;
+}
+
+export interface AIRecommendation {
+  id: string;
+  title: string;
+  reason: string;
+}
+
+export interface AIRecommendationResponse {
+  recommendations: AIRecommendation[];
+  summary: string;
+  confidence: number;
+}

@@ -4,8 +4,11 @@ dotenv.config();
 import client from "./config/db";
 import app from "./app";
 import { MobileService } from "./services/mobileService";
+import { AIRecommendationService } from "./services/aiRecommendationService";
 import { MobileController } from "./controllers/mobileController";
+import { AIRecommendationController } from "./controllers/aiRecommendationController";
 import { createMobileRoutes } from "./routes/mobileRoutes";
+import { createAIRecommendationRoutes } from "./routes/aiRecommendationRoutes";
 import { errorHandler } from "./middleware/errorHandler";
 import { TMobile } from "./types";
 
@@ -21,13 +24,18 @@ async function main() {
 
     // Initialize service layer
     const mobileService = new MobileService(mobilesCollection);
+    const aiRecommendationService = new AIRecommendationService(mobilesCollection);
 
     // Initialize controller layer
     const mobileController = new MobileController(mobileService);
+    const aiRecommendationController = new AIRecommendationController(aiRecommendationService);
 
     // Register routes
     const mobileRoutes = createMobileRoutes(mobileController);
+    const aiRoutes = createAIRecommendationRoutes(aiRecommendationController);
+    
     app.use(mobileRoutes);
+    app.use(aiRoutes);
 
     // Error handling middleware
     app.use(errorHandler);

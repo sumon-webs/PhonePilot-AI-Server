@@ -8,8 +8,11 @@ dotenv_1.default.config();
 const db_1 = __importDefault(require("./config/db"));
 const app_1 = __importDefault(require("./app"));
 const mobileService_1 = require("./services/mobileService");
+const aiRecommendationService_1 = require("./services/aiRecommendationService");
 const mobileController_1 = require("./controllers/mobileController");
+const aiRecommendationController_1 = require("./controllers/aiRecommendationController");
 const mobileRoutes_1 = require("./routes/mobileRoutes");
+const aiRecommendationRoutes_1 = require("./routes/aiRecommendationRoutes");
 const errorHandler_1 = require("./middleware/errorHandler");
 const PORT = process.env.PORT || 5000;
 async function main() {
@@ -20,11 +23,15 @@ async function main() {
         const mobilesCollection = db.collection("mobiles");
         // Initialize service layer
         const mobileService = new mobileService_1.MobileService(mobilesCollection);
+        const aiRecommendationService = new aiRecommendationService_1.AIRecommendationService(mobilesCollection);
         // Initialize controller layer
         const mobileController = new mobileController_1.MobileController(mobileService);
+        const aiRecommendationController = new aiRecommendationController_1.AIRecommendationController(aiRecommendationService);
         // Register routes
         const mobileRoutes = (0, mobileRoutes_1.createMobileRoutes)(mobileController);
+        const aiRoutes = (0, aiRecommendationRoutes_1.createAIRecommendationRoutes)(aiRecommendationController);
         app_1.default.use(mobileRoutes);
+        app_1.default.use(aiRoutes);
         // Error handling middleware
         app_1.default.use(errorHandler_1.errorHandler);
         app_1.default.listen(PORT, () => {
