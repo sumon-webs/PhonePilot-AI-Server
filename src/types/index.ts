@@ -36,25 +36,41 @@ export interface ApiResponse<T> {
   pagination?: PaginationResponse;
 }
 
-export interface AIRecommendationRequest {
-  budget: number;
-  preferredBrand: string;
-  primaryUse: string;
-  batteryImportance: number;
-  cameraImportance: number;
-  performanceImportance: number;
-  storageRequirement: string;
-  preferredScreenSize: string;
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
 }
 
-export interface AIRecommendation {
-  id: string;
-  title: string;
-  reason: string;
+export interface ChatRequest {
+  message: string;
+  history: ChatMessage[];
 }
 
-export interface AIRecommendationResponse {
-  recommendations: AIRecommendation[];
+export interface ChatResponse {
+  response: string;
+}
+
+export interface AIComparisonRequest {
+  phone1Id: string;
+  phone2Id: string;
+}
+
+export interface AIComparisonResponse {
+  winner: string;
+  overallWinner: string;
+  comparison: {
+    Design: string;
+    Display: string;
+    Performance: string;
+    Gaming: string;
+    Camera: string;
+    Battery: string;
+    Charging: string;
+    Software: string;
+    ValueForMoney: string;
+  };
+  pros: string[];
+  cons: string[];
   summary: string;
-  confidence: number;
+  recommendedFor: string;
 }

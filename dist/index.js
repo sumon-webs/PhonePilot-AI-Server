@@ -8,11 +8,14 @@ dotenv_1.default.config();
 const db_1 = __importDefault(require("./config/db"));
 const app_1 = __importDefault(require("./app"));
 const mobileService_1 = require("./services/mobileService");
-const aiRecommendationService_1 = require("./services/aiRecommendationService");
+const aiChatService_1 = require("./services/aiChatService");
+const aiComparisonService_1 = require("./services/aiComparisonService");
 const mobileController_1 = require("./controllers/mobileController");
-const aiRecommendationController_1 = require("./controllers/aiRecommendationController");
+const aiChatController_1 = require("./controllers/aiChatController");
+const aiComparisonController_1 = require("./controllers/aiComparisonController");
 const mobileRoutes_1 = require("./routes/mobileRoutes");
-const aiRecommendationRoutes_1 = require("./routes/aiRecommendationRoutes");
+const aiChatRoutes_1 = require("./routes/aiChatRoutes");
+const aiComparisonRoutes_1 = require("./routes/aiComparisonRoutes");
 const errorHandler_1 = require("./middleware/errorHandler");
 const PORT = process.env.PORT || 5000;
 async function main() {
@@ -23,15 +26,19 @@ async function main() {
         const mobilesCollection = db.collection("mobiles");
         // Initialize service layer
         const mobileService = new mobileService_1.MobileService(mobilesCollection);
-        const aiRecommendationService = new aiRecommendationService_1.AIRecommendationService(mobilesCollection);
+        const aiChatService = new aiChatService_1.AIChatService(mobilesCollection);
+        const aiComparisonService = new aiComparisonService_1.AIComparisonService(mobilesCollection);
         // Initialize controller layer
         const mobileController = new mobileController_1.MobileController(mobileService);
-        const aiRecommendationController = new aiRecommendationController_1.AIRecommendationController(aiRecommendationService);
+        const aiChatController = new aiChatController_1.AIChatController(aiChatService);
+        const aiComparisonController = new aiComparisonController_1.AIComparisonController(aiComparisonService);
         // Register routes
         const mobileRoutes = (0, mobileRoutes_1.createMobileRoutes)(mobileController);
-        const aiRoutes = (0, aiRecommendationRoutes_1.createAIRecommendationRoutes)(aiRecommendationController);
+        const aiChatRoutes = (0, aiChatRoutes_1.createAIChatRoutes)(aiChatController);
+        const aiComparisonRoutes = (0, aiComparisonRoutes_1.createAIComparisonRoutes)(aiComparisonController);
         app_1.default.use(mobileRoutes);
-        app_1.default.use(aiRoutes);
+        app_1.default.use(aiChatRoutes);
+        app_1.default.use(aiComparisonRoutes);
         // Error handling middleware
         app_1.default.use(errorHandler_1.errorHandler);
         app_1.default.listen(PORT, () => {

@@ -4,13 +4,16 @@ dotenv.config();
 import client from "./config/db";
 import app from "./app";
 import { MobileService } from "./services/mobileService";
-import { AIRecommendationService } from "./services/aiRecommendationService";
+import { AIChatService } from "./services/aiChatService";
 import { MobileController } from "./controllers/mobileController";
-import { AIRecommendationController } from "./controllers/aiRecommendationController";
+import { AIChatController } from "./controllers/aiChatController";
 import { createMobileRoutes } from "./routes/mobileRoutes";
-import { createAIRecommendationRoutes } from "./routes/aiRecommendationRoutes";
-import { errorHandler } from "./middleware/errorHandler";
+import { createAIChatRoutes } from "./routes/aiChatRoutes";
 import { TMobile } from "./types";
+import { AIComparisonService } from "./services/aiComparisonService";
+import { AIComparisonController } from "./controllers/aiComparisonController";
+import { createAIComparisonRoutes } from "./routes/aiComparisonRoutes";
+import { errorHandler } from "./middleware/errorHandler";
 
 const PORT = process.env.PORT || 5000;
 
@@ -24,18 +27,22 @@ async function main() {
 
     // Initialize service layer
     const mobileService = new MobileService(mobilesCollection);
-    const aiRecommendationService = new AIRecommendationService(mobilesCollection);
+    const aiChatService = new AIChatService(mobilesCollection);
+    const aiComparisonService = new AIComparisonService(mobilesCollection);
 
     // Initialize controller layer
     const mobileController = new MobileController(mobileService);
-    const aiRecommendationController = new AIRecommendationController(aiRecommendationService);
+    const aiChatController = new AIChatController(aiChatService);
+    const aiComparisonController = new AIComparisonController(aiComparisonService);
 
     // Register routes
     const mobileRoutes = createMobileRoutes(mobileController);
-    const aiRoutes = createAIRecommendationRoutes(aiRecommendationController);
-    
+    const aiChatRoutes = createAIChatRoutes(aiChatController);
+    const aiComparisonRoutes = createAIComparisonRoutes(aiComparisonController);
+
     app.use(mobileRoutes);
-    app.use(aiRoutes);
+    app.use(aiChatRoutes);
+    app.use(aiComparisonRoutes);
 
     // Error handling middleware
     app.use(errorHandler);
