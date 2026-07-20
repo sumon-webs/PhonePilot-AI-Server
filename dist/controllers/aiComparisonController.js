@@ -37,32 +37,43 @@ class AIComparisonController {
             });
         }
         catch (error) {
-            console.error("AI Comparison error:", error);
             if (error instanceof Error) {
-                if (error.message.includes("not found")) {
+                // Phone not found errors
+                if (error.message.includes("Phone with ID") && error.message.includes("not found")) {
                     return res.status(404).json({
                         success: false,
                         message: error.message,
                     });
                 }
-                if (error.message.includes("AI model not available")) {
-                    return res.status(503).json({
-                        success: false,
-                        message: "AI service temporarily unavailable. Please try again later.",
-                    });
-                }
-                if (error.message.includes("Invalid API key")) {
-                    return res.status(500).json({
-                        success: false,
-                        message: "AI service configuration error",
-                    });
-                }
+                // Quota exceeded (429)
                 if (error.message.includes("API quota exceeded")) {
                     return res.status(429).json({
                         success: false,
                         message: "API quota exceeded. Please try again later.",
                     });
                 }
+                // Invalid API key (500 - server config error)
+                if (error.message.includes("Invalid API key")) {
+                    return res.status(500).json({
+                        success: false,
+                        message: "AI service configuration error: Invalid API key",
+                    });
+                }
+                // Model not available (503 - service unavailable)
+                if (error.message.includes("AI model not available")) {
+                    return res.status(503).json({
+                        success: false,
+                        message: "AI service temporarily unavailable. Please try again later.",
+                    });
+                }
+                // Network errors (503)
+                if (error.message.includes("Network error")) {
+                    return res.status(503).json({
+                        success: false,
+                        message: "Network error. Please check your connection.",
+                    });
+                }
+                // Parse errors (500)
                 if (error.message.includes("Failed to parse AI response")) {
                     return res.status(500).json({
                         success: false,
@@ -70,10 +81,11 @@ class AIComparisonController {
                     });
                 }
             }
+            // Generic error
             res.status(500).json({
                 success: false,
                 message: "Failed to generate comparison",
-                error: error instanceof Error ? error.message : error,
+                error: error instanceof Error ? error.message : String(error),
             });
         }
     };

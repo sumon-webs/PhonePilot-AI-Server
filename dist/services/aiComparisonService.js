@@ -2,26 +2,24 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.AIComparisonService = void 0;
 const mongodb_1 = require("mongodb");
-const generative_ai_1 = require("@google/generative-ai");
-// List of preferred models in order of preference
-const PREFERRED_MODELS = [
-    "gemini-flash-latest",
-    "gemini-2.5-flash",
-    "gemini-2.0-flash",
-    "gemini-1.5-flash",
-    "gemini-1.5-pro"
-];
+const genai_1 = require("@google/genai");
+// Use the latest stable Gemini model recommended by Google
+// Based on https://ai.google.dev/gemini-api/docs/models
+// gemini-3.5-flash is GA and the model behind gemini-flash-latest
+const DEFAULT_MODEL = "gemini-3.5-flash";
 class AIComparisonService {
     collection;
     genAI;
-    availableModel = null;
+    modelName;
     constructor(collection) {
         this.collection = collection;
         const apiKey = process.env.GEMINI_API_KEY || "";
         if (!apiKey) {
             throw new Error("GEMINI_API_KEY environment variable is not set");
         }
-        this.genAI = new generative_ai_1.GoogleGenerativeAI(apiKey);
+        this.genAI = new genai_1.GoogleGenAI({ apiKey });
+        this.modelName = DEFAULT_MODEL;
+        console.log("AI Comparison: API key loaded");
     }
     async comparePhones(request) {
         try {
@@ -40,55 +38,83 @@ class AIComparisonService {
             }
             // Prepare the prompt for Gemini
             const prompt = this.buildComparisonPrompt(phone1, phone2);
-            // Get or detect available model
-            const modelName = await this.getAvailableModel();
-            console.log(`AI Comparison Service: Using model ${modelName}`);
+            console.log(`AI Comparison: Model=${this.modelName}`);
             // Call Gemini API
-            const model = this.genAI.getGenerativeModel({ model: modelName });
-            const result = await model.generateContent(prompt);
-            const response = result.response;
-            const text = response.text();
+            const response = await this.genAI.models.generateContent({
+                model: this.modelName,
+                contents: prompt,
+            });
+            const text = response.text || "";
             // Parse the response
             return this.parseResponse(text);
         }
         catch (error) {
-            console.error("AI Comparison Service error:", error);
-            if (error instanceof Error) {
-                if (error.message.includes("404") || error.message.includes("not found")) {
-                    throw new Error("AI model not available. Please try again later.");
-                }
-                if (error.message.includes("API key")) {
-                    throw new Error("Invalid API key configuration.");
-                }
-                if (error.message.includes("quota")) {
-                    throw new Error("API quota exceeded. Please try again later.");
-                }
-            }
-            throw new Error("Failed to generate comparison. Please try again.");
+            throw this.handleError(error);
         }
     }
-    async getAvailableModel() {
-        // If we already have a working model, use it
-        if (this.availableModel) {
-            return this.availableModel;
-        }
-        // Try each preferred model in order
-        for (const modelName of PREFERRED_MODELS) {
-            try {
-                console.log(`AI Comparison Service: Testing model ${modelName}`);
-                const model = this.genAI.getGenerativeModel({ model: modelName });
-                // Test the model with a simple request
-                await model.generateContent("test");
-                console.log(`AI Comparison Service: Model ${modelName} is available`);
-                this.availableModel = modelName;
-                return modelName;
+    handleError(error) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        let userMessage = "Failed to generate comparison. Please try again.";
+        let errorType = "UnknownError";
+        // Try to parse JSON error from new SDK format
+        try {
+            const jsonMatch = errorMessage.match(/\{[^}]*"error"[^}]*\}/);
+            if (jsonMatch) {
+                const errorObj = JSON.parse(jsonMatch[0]);
+                if (errorObj.error) {
+                    const status = errorObj.error.code;
+                    // Parse based on extracted status code
+                    if (status === 429) {
+                        errorType = "QuotaExceeded";
+                        userMessage = errorObj.error.message || "API quota exceeded. Please try again later.";
+                    }
+                    else if (status === 403 || status === 401) {
+                        errorType = "InvalidAPIKey";
+                        userMessage = errorObj.error.message || "Invalid API key configuration.";
+                    }
+                    else if (status === 404) {
+                        errorType = "ModelNotFound";
+                        userMessage = errorObj.error.message || "AI model not available. Please try again later.";
+                    }
+                    else if (status === 503) {
+                        errorType = "ServiceUnavailable";
+                        userMessage = errorObj.error.message || "AI service temporarily unavailable. Please try again later.";
+                    }
+                    else if (status === 500) {
+                        errorType = "InternalServerError";
+                        userMessage = errorObj.error.message || "AI service internal error. Please try again later.";
+                    }
+                }
             }
-            catch (error) {
-                console.warn(`AI Comparison Service: Model ${modelName} is not available:`, error);
-                continue;
+        }
+        catch (e) {
+            // JSON parsing failed, fall back to string matching
+        }
+        // Fallback string matching if JSON parsing didn't set error type
+        if (errorType === "UnknownError") {
+            if (errorMessage.includes("429") || errorMessage.includes("quota")) {
+                errorType = "QuotaExceeded";
+                userMessage = "API quota exceeded. Please try again later.";
+            }
+            else if (errorMessage.includes("403") || errorMessage.includes("401") || errorMessage.includes("API key") || errorMessage.includes("authentication")) {
+                errorType = "InvalidAPIKey";
+                userMessage = "Invalid API key configuration.";
+            }
+            else if (errorMessage.includes("404") || errorMessage.includes("not found") || errorMessage.includes("not supported")) {
+                errorType = "ModelNotFound";
+                userMessage = "AI model not available. Please try again later.";
+            }
+            else if (errorMessage.includes("high demand") || errorMessage.includes("unavailable")) {
+                errorType = "ServiceUnavailable";
+                userMessage = "AI service is currently experiencing high demand. Please try again later.";
+            }
+            else if (errorMessage.includes("network") || errorMessage.includes("ECONNREFUSED")) {
+                errorType = "NetworkError";
+                userMessage = "Network error. Please check your connection.";
             }
         }
-        throw new Error("No compatible Gemini model is available. Please check your API key and access.");
+        console.log(`AI Comparison: Error=${errorType}`);
+        return new Error(userMessage);
     }
     buildComparisonPrompt(phone1, phone2) {
         const phone1JSON = JSON.stringify(phone1, null, 2);

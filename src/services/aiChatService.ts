@@ -1,6 +1,11 @@
 import { Collection } from "mongodb";
-import { GoogleGenerativeAI } from "@google/generative-ai";
+import { GoogleGenAI } from "@google/genai";
 import { TMobile } from "../types";
+
+// Use the latest stable Gemini model recommended by Google
+// Based on https://ai.google.dev/gemini-api/docs/models
+// gemini-3.5-flash is GA and the model behind gemini-flash-latest
+const DEFAULT_MODEL = "gemini-flash-lite-latest";
 
 export interface ChatMessage {
   role: "user" | "assistant";
@@ -16,18 +21,31 @@ export interface ChatResponse {
   response: string;
 }
 
+export interface AIError {
+  type: string;
+  status?: number;
+  statusText?: string;
+  message: string;
+  details?: any;
+  model?: string;
+}
+
 export class AIChatService {
   private collection: Collection<TMobile>;
-  private genAI: GoogleGenerativeAI;
-  private availableModel: string | null = null;
+  private genAI: GoogleGenAI;
+  private modelName: string;
 
   constructor(collection: Collection<TMobile>) {
     this.collection = collection;
     const apiKey = process.env.GEMINI_API_KEY || "";
+    
     if (!apiKey) {
       throw new Error("GEMINI_API_KEY environment variable is not set");
     }
-    this.genAI = new GoogleGenerativeAI(apiKey);
+    
+    this.genAI = new GoogleGenAI({ apiKey });
+    this.modelName = DEFAULT_MODEL;
+    console.log("AI Chat: API key loaded");
   }
 
   async chat(request: ChatRequest): Promise<ChatResponse> {
@@ -36,46 +54,33 @@ export class AIChatService {
       const allMobiles = await this.collection.find({}).toArray();
 
       if (allMobiles.length === 0) {
-        console.error("AI Chat Service: No smartphones found in database");
+        console.log("AI Chat: Error=NoPhonesInDatabase");
         throw new Error("No smartphones found in database");
       }
 
       // Build the prompt with conversation history and phone data
       const prompt = this.buildChatPrompt(request, allMobiles);
 
-      // Get or detect available model
-      const modelName = await this.getAvailableModel();
-      console.log(`AI Chat Service: Using model ${modelName}`);
+      console.log(`AI Chat: Model=${this.modelName}`);
 
-      // Call Gemini API
-      const model = this.genAI.getGenerativeModel({ model: modelName });
-      
-      // Start a chat session with history
-      const chat = model.startChat({
-        history: this.convertHistoryToGeminiFormat(request.history),
+      // Create chat session with history
+      const chat = this.genAI.chats.create({
+        model: this.modelName,
+        history: this.convertHistoryToGenaiFormat(request.history),
       });
 
-      const result = await chat.sendMessage(request.message);
-      const response = result.response;
-      const text = response.text();
+      // Send message
+      const response = await chat.sendMessage({
+        message: request.message,
+      });
+
+      const text = response.text || "";
 
       return { response: text };
     } catch (error) {
-      console.error("AI Chat Service error:", error);
-      
-      if (error instanceof Error) {
-        if (error.message.includes("404") || error.message.includes("not found")) {
-          throw new Error("AI model not available. Please try again later.");
-        }
-        if (error.message.includes("API key")) {
-          throw new Error("Invalid API key configuration.");
-        }
-        if (error.message.includes("quota")) {
-          throw new Error("API quota exceeded. Please try again later.");
-        }
-      }
-      
-      throw new Error("Failed to generate response. Please try again.");
+      const aiError = this.handleError(error);
+      console.error("AI Chat error:", JSON.stringify(aiError, null, 2));
+      throw aiError;
     }
   }
 
@@ -135,45 +140,117 @@ Remember: You are a helpful AI assistant. Be accurate, honest, and conversationa
       .join("\n");
   }
 
-  private convertHistoryToGeminiFormat(history: ChatMessage[]): any[] {
+  private convertHistoryToGenaiFormat(history: ChatMessage[]): any[] {
     return history.map((msg) => ({
       role: msg.role === "user" ? "user" : "model",
       parts: [{ text: msg.content }],
     }));
   }
 
-  private async getAvailableModel(): Promise<string> {
-    // If we already have a working model, use it
-    if (this.availableModel) {
-      return this.availableModel;
+  private handleError(error: unknown, modelName?: string): AIError & Error {
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    let errorType = "UnknownError";
+    let userMessage = "Failed to generate response. Please try again.";
+    let status: number | undefined;
+    let statusText: string | undefined;
+    let details: any;
+
+    // Try to parse JSON error from new SDK format
+    try {
+      const jsonMatch = errorMessage.match(/\{[^}]*"error"[^}]*\}/);
+      if (jsonMatch) {
+        const errorObj = JSON.parse(jsonMatch[0]);
+        if (errorObj.error) {
+          status = errorObj.error.code;
+          statusText = errorObj.error.status;
+          details = errorObj.error;
+          
+          // Parse based on extracted status code
+          if (status === 429) {
+            errorType = "QuotaExceeded";
+            userMessage = errorObj.error.message || "API quota exceeded. Please try again later.";
+          } else if (status === 403 || status === 401) {
+            errorType = "InvalidAPIKey";
+            userMessage = errorObj.error.message || "Invalid API key configuration.";
+          } else if (status === 404) {
+            errorType = "ModelNotFound";
+            userMessage = errorObj.error.message || "AI model not available. Please try again later.";
+          } else if (status === 400) {
+            errorType = "InvalidRequest";
+            userMessage = errorObj.error.message || "Invalid request to AI service.";
+          } else if (status === 503) {
+            errorType = "ServiceUnavailable";
+            userMessage = errorObj.error.message || "AI service temporarily unavailable. Please try again later.";
+          } else if (status === 500) {
+            errorType = "InternalServerError";
+            userMessage = errorObj.error.message || "AI service internal error. Please try again later.";
+          }
+        }
+      }
+    } catch (e) {
+      // JSON parsing failed, fall back to string matching
     }
 
-    // Try each preferred model in order
-    const PREFERRED_MODELS = [
-      "gemini-flash-latest",
-      "gemini-2.5-flash",
-      "gemini-2.0-flash",
-      "gemini-1.5-flash",
-      "gemini-1.5-pro"
-    ];
-
-    for (const modelName of PREFERRED_MODELS) {
-      try {
-        console.log(`AI Chat Service: Testing model ${modelName}`);
-        const model = this.genAI.getGenerativeModel({ model: modelName });
-        
-        // Test the model with a simple request
-        await model.generateContent("test");
-        
-        console.log(`AI Chat Service: Model ${modelName} is available`);
-        this.availableModel = modelName;
-        return modelName;
-      } catch (error) {
-        console.warn(`AI Chat Service: Model ${modelName} is not available:`, error);
-        continue;
+    // Fallback string matching if JSON parsing didn't set error type
+    if (errorType === "UnknownError") {
+      if (errorMessage.includes("429") || errorMessage.toLowerCase().includes("quota")) {
+        errorType = "QuotaExceeded";
+        status = 429;
+        statusText = "Too Many Requests";
+        userMessage = "API quota exceeded. Please try again later.";
+      } else if (errorMessage.includes("403") || errorMessage.includes("401") || errorMessage.toLowerCase().includes("api key") || errorMessage.toLowerCase().includes("authentication")) {
+        errorType = "InvalidAPIKey";
+        status = 401;
+        statusText = "Unauthorized";
+        userMessage = "Invalid API key configuration.";
+      } else if (errorMessage.includes("404") || errorMessage.toLowerCase().includes("not found") || errorMessage.toLowerCase().includes("not supported")) {
+        errorType = "ModelNotFound";
+        status = 404;
+        statusText = "Not Found";
+        userMessage = "AI model not available. Please try again later.";
+      } else if (errorMessage.includes("400") || errorMessage.toLowerCase().includes("invalid request")) {
+        errorType = "InvalidRequest";
+        status = 400;
+        statusText = "Bad Request";
+        userMessage = "Invalid request to AI service.";
+      } else if (errorMessage.toLowerCase().includes("high demand") || errorMessage.toLowerCase().includes("unavailable")) {
+        errorType = "ServiceUnavailable";
+        status = 503;
+        statusText = "Service Unavailable";
+        userMessage = "AI service is currently experiencing high demand. Please try again later.";
+      } else if (errorMessage.toLowerCase().includes("network") || errorMessage.includes("ECONNREFUSED") || errorMessage.includes("fetch")) {
+        errorType = "NetworkError";
+        status = 503;
+        statusText = "Service Unavailable";
+        userMessage = "Network error. Please check your connection.";
+      } else if (errorMessage.toLowerCase().includes("timeout")) {
+        errorType = "TimeoutError";
+        status = 504;
+        statusText = "Gateway Timeout";
+        userMessage = "Request timed out. Please try again.";
+      } else if (errorMessage.toLowerCase().includes("500") || errorMessage.toLowerCase().includes("internal server error")) {
+        errorType = "InternalServerError";
+        status = 500;
+        statusText = "Internal Server Error";
+        userMessage = "AI service internal error. Please try again later.";
       }
     }
 
-    throw new Error("No compatible Gemini model is available. Please check your API key and access.");
+    const aiError: AIError & Error = {
+      type: errorType,
+      status,
+      statusText,
+      message: userMessage,
+      details,
+      model: modelName || this.modelName,
+    } as AIError & Error;
+    aiError.name = errorType;
+    if (error instanceof Error) {
+      aiError.stack = error.stack;
+    }
+
+    console.log(`AI Chat: Error=${errorType} Status=${status} StatusText=${statusText} Model=${modelName || this.modelName}`);
+
+    return aiError;
   }
 }
